@@ -1195,7 +1195,9 @@ class LoxoApiService implements LoxoApiInterface
      */
     protected function makeRequest(string $method, string $endpoint, array $options = []): array
     {
-        $retryAttempts = Config::get('loxo.retry_attempts', 3);
+        // A failed POST may already have been processed by Loxo, so sending it again
+        // can create a second record or a second SMS. Only the other methods are retried.
+        $retryAttempts = strtoupper($method) === 'POST' ? 1 : Config::get('loxo.retry_attempts', 3);
         $retryDelay = Config::get('loxo.retry_delay', 1000);
 
         for ($attempt = 1; $attempt <= $retryAttempts; $attempt++) {

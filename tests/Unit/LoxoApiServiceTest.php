@@ -3,8 +3,10 @@
 namespace Loxo\LaravelApi\Tests\Unit;
 
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Loxo\LaravelApi\Exceptions\ConfigurationException;
 use Loxo\LaravelApi\Exceptions\LoxoApiException;
@@ -1939,12 +1941,48 @@ class LoxoApiServiceTest extends TestCase
         $service->getActivityTypes();
     }
 
+    public function test_it_does_not_resend_a_post_after_a_timeout_or_server_error()
+    {
+        $failures = [
+            new ConnectException('cURL error 28: Operation timed out', new Request('POST', 'sms')),
+            new Response(502, [], '{}'),
+        ];
+
+        foreach ($failures as $failure) {
+            $mock = new MockHandler([$failure, new Response(200, [], '{"id": 2}')]);
+            $service = $this->createServiceWithHandler($mock);
+            config(['loxo.retry_attempts' => 3, 'loxo.retry_delay' => 0]);
+
+            try {
+                $service->createSms(['from_number' => '+1', 'to_number' => '+2', 'body' => 'Hi']);
+                $this->fail('Expected a LoxoApiException');
+            } catch (LoxoApiException $e) {
+                $this->assertCount(1, $mock, 'The SMS was sent a second time');
+            }
+        }
+    }
+
+    public function test_it_still_retries_a_get()
+    {
+        $service = $this->createServiceWithHandler(new MockHandler([
+            new ConnectException('cURL error 28: Operation timed out', new Request('GET', 'people')),
+            new Response(502, [], '{}'),
+            new Response(200, [], '{"people": []}'),
+        ]));
+        config(['loxo.retry_attempts' => 3, 'loxo.retry_delay' => 0]);
+
+        $this->assertSame(['people' => []], $service->getPeople());
+    }
+
     protected function createServiceWithMockResponse(int $statusCode, array $responseData): LoxoApiService
     {
-        $mock = new MockHandler([
+        return $this->createServiceWithHandler(new MockHandler([
             new Response($statusCode, [], json_encode($responseData))
-        ]);
+        ]));
+    }
 
+    protected function createServiceWithHandler(MockHandler $mock): LoxoApiService
+    {
         $handlerStack = HandlerStack::create($mock);
         $client = new Client(['handler' => $handlerStack]);
 
