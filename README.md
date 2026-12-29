@@ -332,7 +332,7 @@ try {
 
 ### Retry Logic
 
-The package includes built-in retry logic for failed requests. You can configure the retry behavior in your config file:
+The package includes built-in retry logic for failed GET, PUT and DELETE requests. POST requests are sent once: after a timeout or a server error, Loxo may already have saved the record or sent the SMS. You can configure the retry behavior in your config file:
 
 ```php
 // config/loxo.php
